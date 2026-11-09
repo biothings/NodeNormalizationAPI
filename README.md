@@ -29,6 +29,53 @@ The documentation is maintained at the [biothings_explorer](https://github.com/b
 as each knowledgebase API will be integrated into the [BioThings Explorer application](https://explorer.biothings.io) become
 a Translator's standard KP (Knowledge Provider) API.
 
+## Configuration
+
+Settings are read from `src/nodenorm/config/config.default.json`, which is set up for local
+development (Elasticsearch on localhost, Tornado debug mode on, telemetry off). A file passed with
+`--conf` is laid over it section by section, so it only needs the keys it changes. The Docker image
+passes `docker/configuration/config.json`, which holds the deployment's own settings: the in-cluster
+Elasticsearch host, telemetry on, and debug mode off (in debug mode Tornado puts tracebacks in its
+error pages). It also repeats `ES_INDEX` and `ES_ALIAS`, though they match the default today: they
+name the index in the deployment's cluster, so pinning them means a change to the default for local
+development can't silently repoint production. The cost is that a rename has to be made in both
+files. Other settings the deployment leaves out follow the default, so a change there reaches
+production on the next build. `tests/test_configuration.py` checks that the deployment file names no
+setting the default lacks. Apart from `deployment_environment`, which `NODENORM_DEPLOYMENT_ENV`
+overrides (see [below](#reporting-the-deployment-environment)), the app reads none of these settings
+from environment variables, so that is the only one the Helm chart sets. Letting the environment
+override the others (the chart used to pass `ES_HOST`, `OPENTELEMETRY_ENABLED` and `PORT`, which the
+app never read) was considered and left out for now: no deployment has needed a different
+Elasticsearch host; `PORT` can't be honoured, since 8000 is Caddy's port and the app runs on 9001
+behind it; and once honoured, an unsubstituted `ES_HOST_VALUE` placeholder or a bare hostname from a
+values file would go live and stop the pod starting. It is a small change in `load_configuration()`
+if the need arises; the question is open in
+[issue #60](https://github.com/biothings/NodeNormalizationAPI/issues/60).
+
+### Checking the deployment image locally
+
+The image clones its code and configuration from `NODENORM_BRANCH`, so push the branch first.
+Build it as Jenkins does, with `docker/` as the context, and run it against an Elasticsearch
+container that answers to the in-cluster hostname and holds one index with Babel metadata behind
+the `annotator-nodenorm` alias (discovery and `/status` read `mappings._meta.src.nodenorm`):
+
+```bash
+docker build -f docker/Dockerfile --build-arg NODENORM_REPO=<your fork> --build-arg NODENORM_BRANCH=<branch> -t nodenorm:check docker/
+docker network create nodenorm-check
+docker run -d --name nodenorm-check-es --network nodenorm-check \
+  --network-alias elasticsearch.es-core-components.svc.cluster.local \
+  -e discovery.type=single-node -e xpack.security.enabled=false docker.elastic.co/elasticsearch/elasticsearch:8.19.3
+# once it answers:
+docker exec nodenorm-check-es curl -s -X PUT localhost:9200/nodenorm_check -H 'Content-Type: application/json' \
+  -d '{"mappings":{"_meta":{"src":{"nodenorm":{"version":"2025sep1"}}}},"aliases":{"annotator-nodenorm":{}}}'
+docker run -d --name nodenorm-check-app --network nodenorm-check -p 127.0.0.1:18000:8000 nodenorm:check
+```
+
+`/status`, `/`, `/version` and `/webapp/openapi.json` should answer 200 and `/openapi.json` redirect
+to the webapp copy. Stopping the Elasticsearch container and requesting
+`/get_normalized_nodes?curie=MESH:D014867` should give a 500 whose body is the bare error page: a
+traceback there means debug mode is on.
+
 ## Running Node Normalization locally
 
 With the project installed in `.venv`, start the server from the repository root:

@@ -26,17 +26,15 @@ spec:
         - name: {{ .Values.containers.name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The Elasticsearch host, port and telemetry settings come from
+          # docker/configuration/config.json, baked into the image; the app reads no env vars for them.
+          # Env overrides were considered and deferred: see the README's Configuration section and
+          # https://github.com/biothings/NodeNormalizationAPI/issues/60.
           env:
             - name: NODENORM_DEPLOYMENT_ENV
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.labels['gov.nih.ncats.appenv']
-            - name: ES_HOST
-              value: {{ .Values.containers.es_host }}
-            - name: OPENTELEMETRY_ENABLED
-              value: "{{ .Values.env.OPENTELEMETRY_ENABLED_VALUE }}"  
-            - name: PORT
-              value: "{{ .Values.containers.port }}"      
           ports:
             - name: http
               containerPort: {{ .Values.containers.port }}

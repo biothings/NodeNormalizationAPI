@@ -26,6 +26,21 @@ BABEL_REFRESH_RETRY_INTERVAL = 30
 BABEL_REFRESH_TIMEOUT = 10
 
 
+def merge_configuration(base: dict, override: dict) -> dict:
+    """Overlay one configuration on another, recursing into nested sections.
+
+    An override file then only needs the keys it changes: {"elasticsearch": {"ES_HOST": ...}}
+    replaces ES_HOST and keeps the rest of the section. Lists and other values are replaced whole.
+    """
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_configuration(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
 class NodeNormalizationAPINamespace:
     """Simplied namespace instance for our NodeNormalization API."""
 
@@ -273,31 +288,30 @@ class NodeNormalizationAPINamespace:
         Loads the default configuration file found in ~/src/nodenorm/config/config.default.json
         to create a base structure. It then checks if an optional configuration file was provided
         via the command line options. We override the default configuration file with this option
-        based file. We check any other command line options and then return our configuration
-        data structure. Static frontend routes are defined explicitly by build_handlers.
+        based file, merging nested sections key by key (see merge_configuration). We then check
+        any other command line options and return our configuration data structure. Static
+        frontend routes are defined explicitly by build_handlers.
         """
-        configuration = {}
-
         # note we have to use this format as relative paths were only supported for
         # importlib.resources.read_text in python3.13
         default_configuration_path = importlib.resources.files(nodenorm) / "config" / self.default_configuration
         with default_configuration_path.open("r", encoding="utf-8") as handle:
-            default_configuration = json.load(handle)
-
-        configuration.update(default_configuration)
+            configuration = json.load(handle)
 
         optional_configuration_file = getattr(option_configuration, "conf", None)
         if optional_configuration_file is not None:
             optional_configuration = pathlib.Path(optional_configuration_file).absolute().resolve()
             if optional_configuration.exists():
                 with open(optional_configuration, "r", encoding="utf-8") as handle:
-                    configuration.update(json.load(handle))
+                    configuration = merge_configuration(configuration, json.load(handle))
 
         deployment_environment = os.getenv("NODENORM_DEPLOYMENT_ENV") or configuration["deployment_environment"]
         if not isinstance(deployment_environment, str):
             raise ValueError("deployment_environment must be a string")
         configuration["deployment_environment"] = deployment_environment.strip() or "unknown"
 
+        # build_handlers() serves / and /webapp/ itself. Don't set Tornado's static_path here: with
+        # a static_url_prefix of "/", Tornado adds a catch-all route ahead of every API handler.
         configuration_namespace = types.SimpleNamespace(**configuration)
 
         # override options
