@@ -2,9 +2,18 @@ FROM python:3.12 AS builder
 
 ARG NODENORM_REPO=https://github.com/biothings/NodeNormalizationAPI.git
 ARG NODENORM_BRANCH=main
+ARG NODENORM_COMMIT
 
 WORKDIR /build/nodenorm
-RUN git clone -b ${NODENORM_BRANCH} --recursive ${NODENORM_REPO} .
+RUN if [ -n "${NODENORM_COMMIT}" ]; then \
+        git init --quiet . && \
+        git remote add origin "${NODENORM_REPO}" && \
+        git fetch --no-tags --depth=1 origin "${NODENORM_COMMIT}" && \
+        git checkout --detach "${NODENORM_COMMIT}" && \
+        git submodule update --init --recursive; \
+    else \
+        git clone --branch "${NODENORM_BRANCH}" --recursive "${NODENORM_REPO}" .; \
+    fi
 RUN git rev-parse HEAD > /build/nodenorm/version.txt
 RUN pip wheel --wheel-dir=/build/wheels /build/nodenorm[telemetry]
 
