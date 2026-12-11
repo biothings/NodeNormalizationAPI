@@ -32,7 +32,7 @@ jobs:
           context: ./docker
           build-args: |
             NODENORM_REPO=${{ github.server_url }}/${{ github.repository }}.git
-            NODENORM_BRANCH=${{ github.ref_name }}
+            NODENORM_COMMIT=${{ github.sha }}
           load: true
           push: false
           tags: nodenorm:workflow-validation
@@ -83,7 +83,9 @@ jobs:
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./docker
-          build-args: NODENORM_BRANCH=${{ github.ref_name }}
+          build-args: |
+            NODENORM_REPO=${{ github.server_url }}/${{ github.repository }}.git
+            NODENORM_COMMIT=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
